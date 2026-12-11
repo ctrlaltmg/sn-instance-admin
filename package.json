@@ -27,7 +27,7 @@
     "scripts": {
         "build": "node tools/build.js",
         "check": "node tools/check.js",
-        "test": "node --test test/",
+        "test": "node --test test/*.test.js",
         "setup": "node tools/installer/cli.js",
         "retarget": "node tools/retarget.js",
         "release": "node tools/release.js",
