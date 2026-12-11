@@ -1,6 +1,6 @@
 # Keeping the app on GitHub
 
-GitHub holds the source of the app (Fluent definitions and scripts), the build tools, the installer, the tests, the documentation and the release files. ServiceNow is not connected to the repository: you change the code here, build it, install it on an instance with the SDK, and push from your computer.
+GitHub holds the source of the app (Fluent definitions and scripts), the build tools, the installer, the tests, and the documentation. The release files are built by `npm run release` and attached to each GitHub release, not committed. ServiceNow is not connected to the repository: you change the code here, build it, install it on an instance with the SDK, and push from your computer.
 
 You need Node.js 20 or later, `git`, and the GitHub CLI `gh`, signed in (`gh auth status`). If your commits are signed with an SSH or GPG key, git asks for its passphrase when you commit or tag.
 
@@ -36,7 +36,7 @@ Stage every file (`.gitignore` leaves out `node_modules/`, `dist/`, `target/`, `
 git add -A
 ```
 
-Check the list before committing. It should show the guides (`README.md`, `INSTALL.md`, `GITHUB.md`, `CHANGELOG.md`, `SECURITY.md`, `LICENSE`), `package.json`, `package-lock.json`, `now.config.json`, `.gitignore`, `.github/` and the folders `src/`, `atf/`, `docs/`, `tools/`, `test/` and `release/`, and nothing with passwords or tokens:
+Check the list before committing. It should show the guides (`README.md`, `INSTALL.md`, `GITHUB.md`, `CHANGELOG.md`, `SECURITY.md`, `LICENSE`), `package.json`, `package-lock.json`, `now.config.json`, `.gitignore`, `.github/` and the folders `src/`, `atf/`, `docs/`, `tools/`, `test/`, and nothing with passwords or tokens:
 
 ```bash
 git status
@@ -155,7 +155,7 @@ git tag -s v0.1.0 -m "Instance Administrator Utilities 0.1.0"
 git push origin main v0.1.0
 ```
 
-4. Create the GitHub release with the files attached, the SDK package (`.zip`) included: it is not committed (`.gitignore`), so the release is where people get it. `--prerelease` marks it as a beta:
+4. Create the GitHub release with the files attached. `release/` is not committed (`.gitignore`), so the release is where people get them. `--prerelease` marks it as a beta:
 
 ```bash
 gh release create v0.1.0 release/* --prerelease --title "Instance Administrator Utilities 0.1.0 (beta)" --notes "Install with npm run setup, or import Instance_Administrator_Utilities_0.1.0_batch.xml. Your own scope: open retarget.html first. See INSTALL.md and CHANGELOG.md."

@@ -36,7 +36,7 @@ The app always takes the vendor prefix of the instance it is installed on: `x_<p
 | You install | Scope |
 |---|---|
 | With `npm run setup` | `x_<prefix>_iau`, always. `--scope x_<prefix>_<name>` changes only the name after the prefix, for a prefix too long for `x_<prefix>_iau` (scopes have at most 18 characters). |
-| The XML files | Open `release/retarget.html`, type your prefix and import the files it gives you; do the same with every new release. Imported as they are, the files install as `x_2272235_iau` (the prefix of the developer instance the app was built on). |
+| The XML files | Open `retarget.html` from the [latest release](https://github.com/ctrlaltmg/sn-instance-admin/releases/latest), type your prefix and import the files it gives you; do the same with every new release. Imported as they are, the files install as `x_2272235_iau` (the prefix of the developer instance the app was built on). |
 
 A scope is fixed once an app is installed, and a copy installed under another prefix is not converted: it stays a separate app. Setup reports such a copy (for example a 0.0.1 install of `x_2272235_iau` from the XML files on a company instance) and installs `x_<prefix>_iau` next to it; remove the old copy afterwards ([Remove](#remove)). A PDI has its own personal prefix, so it gets its own scope too. Every re-targeted record gets the id `md5(scope + ":" + original id)`, the same rule in the installer, in `npm run retarget`, in `retarget.html` and in release 0.0.1's tool, so they all upgrade each other.
 
@@ -86,7 +86,8 @@ Options:
 
 ## Install without the SDK (update set files)
 
-The files are in [`release/`](release/) of this repository, or attached to the GitHub release:
+Download the files from the [latest GitHub release](https://github.com/ctrlaltmg/sn-instance-admin/releases/latest), under **Assets**. To build them yourself, run `npm run release`: it writes them to `release/`.
+
 
 | File | What it holds | Use it |
 |---|---|---|

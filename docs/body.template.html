@@ -133,7 +133,7 @@ npm run setup</code></pre></div>
         <p>With two files instead: the app file <code>Instance_Administrator_Utilities_0.1.0.xml</code> first, then the loader file, or <strong>Install the loader</strong> in <a href="#setup">Setup check</a>.</p>
 
         <h3>Which scope</h3>
-        <p>The app always takes the vendor prefix of the instance it is installed on: <code>x_&lt;prefix&gt;_iau</code>. Every instance of a company shares the prefix, so dev, test and prod get the same app and every new version upgrades it; the SDK also refuses an app with another prefix. For the XML files, <code>release/retarget.html</code> puts them under your prefix in the browser. A copy under another prefix stays a separate app: remove it after installing.</p>
+        <p>The app always takes the vendor prefix of the instance it is installed on: <code>x_&lt;prefix&gt;_iau</code>. Every instance of a company shares the prefix, so dev, test and prod get the same app and every new version upgrades it; the SDK also refuses an app with another prefix. For the XML files, <code>retarget.html</code>, attached to each GitHub release, puts them under your prefix in the browser. A copy under another prefix stays a separate app: remove it after installing.</p>
       </section>
 
       <!-- ============================ SETUP ============================ -->

@@ -31,7 +31,7 @@ creates the global loader and runs the ATF suite. See [INSTALL.md](INSTALL.md).
 | `docs` | The documentation page (template, styles, script); `tools/build-docs.js` builds it |
 | `test` | Offline tests (`npm test`): installer, scope, retargeting |
 | `tools` | Build, checks, release, installer |
-| `release` | Update set files of the current version |
+| `release` | Built by `npm run release`; not committed, attached to GitHub releases |
 
 ## Rules for the code
 

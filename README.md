@@ -159,13 +159,13 @@ npm run setup
 
 ### Without the SDK
 
-Open [`release/retarget.html`](release/retarget.html) in a browser and enter your vendor prefix: it re-targets the update set files to `x_<prefix>_iau` without uploading anything. Import the batch file it gives you on the instance (**System Update Sets > Retrieved Update Sets > Import Update Set from XML**), then **Preview Update Set Batch** and **Commit Update Set Batch**. The files in `release/` as they are install as `x_2272235_iau`, the scope the app was built with.
+Download the files from the [latest release](https://github.com/ctrlaltmg/sn-instance-admin/releases/latest). Open `retarget.html` in a browser and enter your vendor prefix: it re-targets the update set files to `x_<prefix>_iau` without uploading anything. Import the batch file it gives you on the instance (**System Update Sets > Retrieved Update Sets > Import Update Set from XML**), then **Preview Update Set Batch** and **Commit Update Set Batch**. The files as they are install as `x_2272235_iau`, the scope the app was built with.
 
 Step-by-step instructions, upgrades, removal and troubleshooting: [INSTALL.md](INSTALL.md).
 
 ### Which scope
 
-The app always takes the vendor prefix of the instance it is installed on: `x_<prefix>_iau`. That is ServiceNow's practice for scoped apps, and every instance of a company shares the prefix, so dev, test and prod get the same app with the same ids, and every new version upgrades it. The SDK's installer also refuses an app with another prefix. With the XML files, use `release/retarget.html` with your prefix for every release. An older copy under another prefix is not upgraded: remove it after installing.
+The app always takes the vendor prefix of the instance it is installed on: `x_<prefix>_iau`. That is ServiceNow's practice for scoped apps, and every instance of a company shares the prefix, so dev, test and prod get the same app with the same ids, and every new version upgrades it. The SDK's installer also refuses an app with another prefix. With the XML files, use `retarget.html` from the release with your prefix for every release. An older copy under another prefix is not upgraded: remove it after installing.
 
 ---
 
@@ -220,7 +220,7 @@ The source is written for the scope the app was built with, `x_2272235_iau`; `np
 | `docs/` | Documentation sources and the built `index.html` | UI Page `x_<prefix>_iau_docs.do` |
 | `tools/` | Build, release, re-target and the installer (`tools/installer/`) | |
 | `test/` | Offline tests of the tools and the installer | |
-| `release/` | Update set XML files, the SDK package and `retarget.html` | |
+| `release/` | Built by `npm run release`, not committed: update set XML files, the SDK package and `retarget.html`, attached to each [GitHub release](https://github.com/ctrlaltmg/sn-instance-admin/releases) | |
 | `now.config.json` | The app: scope, sys_id, name | `sys_app` |
 
 ---

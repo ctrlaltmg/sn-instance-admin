@@ -244,13 +244,13 @@ const describeFile = {
     ['Instance_Administrator_Utilities_' + VERSION + '_batch.xml']: '**Everything in one file**: the app and the global loader, as one update set batch (' + (appEntries.length + loaderEntries.length) + ' updates).',
     ['Instance_Administrator_Utilities_' + VERSION + '.xml']: 'The scoped app ' + SCOPE + ' only (' + appEntries.length + ' updates).',
     ['Instance_Administrator_Utilities_Global_loader_' + VERSION + '.xml']: 'The ' + LOADER + ' Global UI Script only.',
-    [zip]: 'The SDK package (now-sdk pack): for now-sdk install or an application repository. Attached to the GitHub release; not kept in the repository.',
+    [zip]: 'The SDK package (now-sdk pack): for now-sdk install or an application repository.',
     'retarget.html': 'Open it in a browser to put the XML files under your own scope (x_<vendor prefix>_iau) before you import them. Nothing is uploaded.'
 };
 fs.writeFileSync(path.join(outDir, 'README.md'), [
     '# Release files: ' + APP_NAME + ' ' + VERSION,
     '',
-    'Built from the source with `npm run release` (scope `' + SCOPE + '`). The easiest install is `npm run setup` from the repository: it picks your scope, installs, and runs the tests. To install without the SDK, import the batch file as described in [`../INSTALL.md`](../INSTALL.md).',
+    'Built from the source with `npm run release` (scope `' + SCOPE + '`). The easiest install is `npm run setup` from the repository: it picks your scope, installs, and runs the tests. To install without the SDK, import the batch file as described in [INSTALL.md](https://github.com/ctrlaltmg/sn-instance-admin/blob/main/INSTALL.md).',
     '',
     '| File | Contents | SHA-256 |',
     '|---|---|---|',

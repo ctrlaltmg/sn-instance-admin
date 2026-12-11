@@ -12,8 +12,9 @@ build/
 .now/
 .iau/
 
-# The SDK package is attached to each GitHub release instead of being committed
-release/*.zip
+# Release files (update set XML, SDK package, retarget.html): built by npm run release
+# and attached to each GitHub release instead of being committed
+release/
 
 # Credentials and local configuration: never commit these
 .env
