@@ -1,0 +1,52 @@
+{
+    "name": "instance-administrator-utilities",
+    "version": "0.1.0",
+    "private": true,
+    "description": "Technical names, a command palette and admin tools for ServiceNow administrators.",
+    "license": "MIT",
+    "keywords": [
+        "servicenow",
+        "servicenow-sdk",
+        "fluent",
+        "scoped-app",
+        "command-palette",
+        "developer-tools",
+        "atf"
+    ],
+    "homepage": "https://github.com/ctrlaltmg/sn-instance-admin#readme",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/ctrlaltmg/sn-instance-admin.git"
+    },
+    "bugs": {
+        "url": "https://github.com/ctrlaltmg/sn-instance-admin/issues"
+    },
+    "bin": {
+        "iau-setup": "tools/installer/cli.js"
+    },
+    "scripts": {
+        "build": "node tools/build.js",
+        "check": "node tools/check.js",
+        "test": "node --test test/*.test.js",
+        "setup": "node tools/installer/cli.js",
+        "retarget": "node tools/retarget.js",
+        "release": "node tools/release.js",
+        "uninstall": "node tools/installer/cli.js --uninstall"
+    },
+    "imports": {
+        "#now:*": "./@types/servicenow/fluent/*/index.js"
+    },
+    "devDependencies": {
+        "@servicenow/glide": "27.0.5",
+        "@servicenow/sdk": "4.14.4",
+        "acorn": "8.19.0"
+    },
+    "engines": {
+        "node": ">=20"
+    },
+    "servicenow": {
+        "scope": "x_iau_app",
+        "loader": "iau_loader",
+        "suite": "Instance Administrator Utilities"
+    }
+}
