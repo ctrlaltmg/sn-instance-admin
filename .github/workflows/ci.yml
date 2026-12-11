@@ -1,0 +1,44 @@
+# Builds and tests the app on every push and pull request, without an instance:
+# the source checks, the offline tests (scope, retargeting, installer decisions and flow),
+# a full SDK build and the release files, which are kept as an artifact of the run.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Release files (build, docs, tests definition, SDK build and pack)
+        run: npm run release
+
+      - name: Source checks
+        run: npm run check
+
+      - name: Offline tests
+        run: npm test
+
+      - name: The release is up to date in git
+        # npm run release regenerates the docs and the Fluent tests; they are committed.
+        run: git diff --exit-code -- src docs atf
+
+      - name: Keep the release files
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: release/

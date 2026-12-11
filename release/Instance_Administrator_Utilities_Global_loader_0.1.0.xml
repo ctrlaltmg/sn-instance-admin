@@ -1,0 +1,294 @@
+<?xml version="1.0" encoding="UTF-8"?><unload unload_date="2026-12-11 15:55:53">
+<sys_remote_update_set action="INSERT_OR_UPDATE">
+<application display_value="Global">global</application>
+<application_name>Global</application_name>
+<application_scope>global</application_scope>
+<application_version/>
+<collisions/>
+<commit_date/>
+<deleted/>
+<description>The iau_loader Global UI Script that loads the Instance Administrator Utilities app (x_2272235_iau) on every page, and the x_2272235_iau_UpdateSets Global Script Include for us.add. Install after the app update set.</description>
+<inserted/>
+<name>Instance Administrator Utilities - Global loader 0.1.0</name>
+<origin_sys_id/>
+<parent display_value=""/>
+<release_date/>
+<remote_base_update_set display_value=""/>
+<remote_parent_id/>
+<remote_sys_id>043e6c69cdd854ff59156548c29f3b5f</remote_sys_id>
+<state>loaded</state>
+<summary/>
+<sys_class_name>sys_remote_update_set</sys_class_name>
+<sys_created_by>admin</sys_created_by>
+<sys_created_on>2026-12-11 15:55:53</sys_created_on>
+<sys_id>200b7fa2aea09e4d4fd3c8da6efd098f</sys_id>
+<sys_mod_count>0</sys_mod_count>
+<sys_updated_by>admin</sys_updated_by>
+<sys_updated_on>2026-12-11 15:55:53</sys_updated_on>
+<update_set display_value=""/>
+<update_source display_value=""/>
+<updated/>
+</sys_remote_update_set>
+<sys_update_xml action="INSERT_OR_UPDATE">
+<action>INSERT_OR_UPDATE</action>
+<application display_value="Global">global</application>
+<category>customer</category>
+<comments/>
+<name>sys_ui_script_78af0f46c3b013104a75fe3d05013143</name>
+<payload>&lt;?xml version="1.0" encoding="UTF-8"?&gt;&lt;record_update table="sys_ui_script"&gt;&lt;sys_ui_script action="INSERT_OR_UPDATE"&gt;&lt;active&gt;true&lt;/active&gt;&lt;description&gt;Loads the Instance Administrator Utilities app (x_2272235_iau) on every page. Global UI Scripts must be in the global scope.&lt;/description&gt;&lt;global&gt;true&lt;/global&gt;&lt;ignore_in_now_experience&gt;false&lt;/ignore_in_now_experience&gt;&lt;name&gt;iau_loader&lt;/name&gt;&lt;script&gt;/**
+ * iau_loader (Global UI Script, global scope)
+ *
+ * ServiceNow only allows Global UI Scripts in the global scope, so the
+ * Instance Administrator Utilities app (x_2272235_iau) ships its palette as a
+ * regular UI Script and this small global script loads it on every page.
+ *
+ * Speed: the platform serves .jsdbx files with a one-year cache lifetime, so the script
+ * URL carries a cache key from GET /api/x_2272235_iau/iau/version. The last key is kept
+ * in localStorage, so every page loads the palette straight from the browser cache
+ * without waiting for the server. The key is checked again in the background at most
+ * once a minute; a new key (the palette was saved or upgraded) is used from the next page,
+ * in every open tab.
+ *
+ * Portals: portal pages have no g_user, so no role check is possible there. A desktop page
+ * remembers (in localStorage) which user passed it, and on a portal page the palette loads
+ * only for that user, so end users of a portal never call the app's REST API. Portals load
+ * this script through their theme (Setup check &amp;gt; Load in portals).
+ *
+ * Install: the app's documentation page (Setup check &amp;gt; Install the loader) creates this
+ * record for you, or create it by hand: System UI &amp;gt; UI Scripts &amp;gt; New,
+ * Application = Global, Name = iau_loader, Global = true, UI Type = Desktop.
+ * (Global UI Scripts must be Desktop; portals load this script by its URL instead.)
+ */
+(function loadInstanceAdminUtilities() {
+    'use strict';
+    if (window.__iauLoaderStarted) return;
+    window.__iauLoaderStarted = true;
+
+    var SCRIPT_URL = '/x_2272235_iau.iau_command_palette.jsdbx';
+    var VERSION_URL = '/api/x_2272235_iau/iau/version';
+    var STORAGE_KEY = 'x_2272235_iau.cache_key';
+    var CHECKED_KEY = 'x_2272235_iau.cache_key_checked';
+    var CHECK_EVERY_MS = 60000;
+    var ACCESS_KEY = 'x_2272235_iau.access';
+
+    /**
+     * true when the signed-in user may use the app (admins always pass hasRole).
+     * Guests are skipped (login page, public pages), so nothing calls the REST API
+     * without a session and no 401 errors appear in the console.
+     */
+    function hasAccess() {
+        try {
+            if (typeof g_user === 'undefined' || !g_user || typeof g_user.hasRole !== 'function') return null;
+            if (!g_user.userID || g_user.userName === 'guest') return false;
+            return g_user.hasRole('x_2272235_iau.user');
+        } catch (e) {
+            return false;
+        }
+    }
+
+    /** The signed-in user on a portal page, or null (not a portal, or a guest). */
+    function portalUserId() {
+        try {
+            var now = window.NOW;
+            if (!now || !now.portal_id || !now.user_id || now.user_name === 'guest') return null;
+            return String(now.user_id);
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function inject(cacheKey) {
+        var script = document.createElement('script');
+        script.src = SCRIPT_URL + '?c=' + encodeURIComponent(cacheKey);
+        script.async = true;
+        (document.head || document.documentElement).appendChild(script);
+    }
+
+    function read(name) {
+        try { return window.localStorage.getItem(name); } catch (e) { return null; }
+    }
+
+    function write(name, value) {
+        try { window.localStorage.setItem(name, value); } catch (e) { /* storage blocked */ }
+    }
+
+    function start() {
+        var knownKey = read(STORAGE_KEY);
+        if (knownKey) inject(knownKey);
+        var checkedAt = Number(read(CHECKED_KEY)) || 0;
+        if (knownKey &amp;amp;&amp;amp; Date.now() - checkedAt &amp;lt; CHECK_EVERY_MS) return;
+
+        var dailyKey = new Date().toISOString().slice(0, 10);
+        if (typeof window.fetch !== 'function') {
+            if (!knownKey) inject(dailyKey);
+            return;
+        }
+        window.fetch(VERSION_URL, {
+            credentials: 'same-origin',
+            headers: { Accept: 'application/json', 'X-UserToken': window.g_ck || '' }
+        }).then(function(response) {
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            return response.json();
+        }).then(function(body) {
+            var key = body &amp;amp;&amp;amp; body.result &amp;amp;&amp;amp; body.result.cacheKey;
+            if (!key) throw new Error('No cache key');
+            write(STORAGE_KEY, key);
+            write(CHECKED_KEY, String(Date.now()));
+            if (!knownKey) inject(key);
+        }).catch(function() {
+            // REST unavailable (e.g. no role): fall back to a daily key; the app script checks access itself.
+            if (!knownKey) inject(dailyKey);
+        });
+    }
+
+    /** Desktop pages remember who passed the role check, for portal pages. */
+    function remember(access) {
+        try {
+            if (access) window.localStorage.setItem(ACCESS_KEY, String(g_user.userID));
+            else window.localStorage.removeItem(ACCESS_KEY);
+        } catch (e) { /* storage blocked */ }
+    }
+
+    /** @returns {boolean} true when it started (or will not start on this page). */
+    function decide() {
+        var access = hasAccess();
+        if (access !== null) {
+            remember(access);
+            if (access) start();
+            return true;
+        }
+        var portalUser = portalUserId();
+        if (portalUser) {
+            if (read(ACCESS_KEY) === portalUser) start();
+            return true;
+        }
+        return false;
+    }
+
+    // g_user (and NOW on portal pages) is usually defined before this script runs. On some
+    // pages (the login page among them) it is defined later, so check again once the
+    // document is parsed.
+    if (!decide() &amp;amp;&amp;amp; document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', decide, { once: true });
+    }
+})();
+&lt;/script&gt;&lt;script_name&gt;iau_loader&lt;/script_name&gt;&lt;sys_class_name&gt;sys_ui_script&lt;/sys_class_name&gt;&lt;sys_id&gt;78af0f46c3b013104a75fe3d05013143&lt;/sys_id&gt;&lt;sys_name&gt;iau_loader&lt;/sys_name&gt;&lt;sys_package display_value="Global" source="global"&gt;global&lt;/sys_package&gt;&lt;sys_scope display_value="Global"&gt;global&lt;/sys_scope&gt;&lt;sys_update_name&gt;sys_ui_script_78af0f46c3b013104a75fe3d05013143&lt;/sys_update_name&gt;&lt;ui_type&gt;0&lt;/ui_type&gt;&lt;use_scoped_format&gt;false&lt;/use_scoped_format&gt;&lt;/sys_ui_script&gt;&lt;/record_update&gt;</payload>
+<payload_hash>2075623785</payload_hash>
+<remote_update_set display_value="Instance Administrator Utilities - Global loader 0.1.0">200b7fa2aea09e4d4fd3c8da6efd098f</remote_update_set>
+<replace_on_upgrade>false</replace_on_upgrade>
+<sys_created_by>admin</sys_created_by>
+<sys_created_on>2026-12-11 15:55:53</sys_created_on>
+<sys_id>cba66156ccac50237e7040f8347a6479</sys_id>
+<sys_mod_count>0</sys_mod_count>
+<sys_recorded_at>1a265d16f030000001</sys_recorded_at>
+<sys_updated_by>admin</sys_updated_by>
+<sys_updated_on>2026-12-11 15:55:53</sys_updated_on>
+<table/>
+<target_name>iau_loader</target_name>
+<type>UI Script</type>
+<update_domain>global</update_domain>
+<update_guid>37b107a335af29cc9240068062c7a2be</update_guid>
+<update_guid_history>37b107a335af29cc9240068062c7a2be:2075623785</update_guid_history>
+<update_set display_value=""/>
+<view/>
+</sys_update_xml>
+<sys_update_xml action="INSERT_OR_UPDATE">
+<action>INSERT_OR_UPDATE</action>
+<application display_value="Global">global</application>
+<category>customer</category>
+<comments/>
+<name>sys_script_include_596e5add0c95f1544078dffc90874dcf</name>
+<payload>&lt;?xml version="1.0" encoding="UTF-8"?&gt;&lt;record_update table="sys_script_include"&gt;&lt;sys_script_include action="INSERT_OR_UPDATE"&gt;&lt;access&gt;public&lt;/access&gt;&lt;active&gt;true&lt;/active&gt;&lt;api_name&gt;global.x_2272235_iau_UpdateSets&lt;/api_name&gt;&lt;client_callable&gt;false&lt;/client_callable&gt;&lt;description&gt;Adds records to the current update set for Instance Administrator Utilities (x_2272235_iau), command us.add. GlideUpdateManager2 is allowed only in the global scope.&lt;/description&gt;&lt;name&gt;x_2272235_iau_UpdateSets&lt;/name&gt;&lt;script&gt;/**
+ * x_2272235_iau_UpdateSets (Global Script Include, accessible from all application scopes)
+ *
+ * Adds records to the caller's current update set for Instance Administrator Utilities
+ * (command us.add). ServiceNow allows GlideUpdateManager2 only in the global scope, so this
+ * part ships next to the global loader. The app calls it from POST /update_set_records.
+ *
+ * Guards: the caller needs admin and x_2272235_iau.power; records are read with
+ * GlideRecordSecure, so only records the caller may read are added. Nothing else is changed.
+ */
+var x_2272235_iau_UpdateSets = Class.create();
+
+x_2272235_iau_UpdateSets.POWER_ROLE = 'x_2272235_iau.power';
+x_2272235_iau_UpdateSets.MAX_RECORDS = 100;
+
+x_2272235_iau_UpdateSets.prototype = {
+    initialize: function() {},
+
+    /**
+     * @param {string} table
+     * @param {string[]} sysIds
+     * @returns {{ok: boolean, status: number, message?: string, added?: Array, skipped?: Array}}
+     */
+    addRecords: function(table, sysIds) {
+        if (!gs.hasRole('admin') || !gs.hasRole(x_2272235_iau_UpdateSets.POWER_ROLE)) {
+            return { ok: false, status: 403, message: 'Adding records to an update set needs the admin and ' + x_2272235_iau_UpdateSets.POWER_ROLE + ' roles.' };
+        }
+        if (!/^[a-z0-9_]{1,80}$/i.test(String(table || '')) || !new GlideRecord(table).isValid()) {
+            return { ok: false, status: 400, message: 'There is no table ' + table + '.' };
+        }
+        if (!Array.isArray(sysIds) || !sysIds.length || sysIds.length &amp;gt; x_2272235_iau_UpdateSets.MAX_RECORDS) {
+            return { ok: false, status: 400, message: 'Give 1 to ' + x_2272235_iau_UpdateSets.MAX_RECORDS + ' sys_ids.' };
+        }
+        var added = [];
+        var skipped = [];
+        for (var i = 0; i &amp;lt; sysIds.length; i++) {
+            var sysId = String(sysIds[i]);
+            if (!/^[0-9a-f]{32}$/i.test(sysId)) {
+                skipped.push({ sysId: sysId, reason: 'not a sys_id' });
+                continue;
+            }
+            var record = new GlideRecordSecure(table);
+            if (!record.get(sysId)) {
+                skipped.push({ sysId: sysId, reason: 'not found, or you may not read it' });
+                continue;
+            }
+            new GlideUpdateManager2().saveRecord(record);
+            var updateName = record.isValidField('sys_update_name') &amp;amp;&amp;amp; record.getValue('sys_update_name')
+                ? record.getValue('sys_update_name')
+                : record.getRecordClassName() + '_' + sysId;
+            added.push({ sysId: sysId, display: record.getDisplayValue(), table: record.getRecordClassName(), updateSet: this._updateSetOf(updateName) });
+        }
+        return { ok: true, status: 200, added: added, skipped: skipped };
+    },
+
+    /** The update set that holds the newest customer update for this name. */
+    _updateSetOf: function(updateName) {
+        var update = new GlideRecord('sys_update_xml');
+        update.addQuery('name', updateName);
+        update.orderByDesc('sys_updated_on');
+        update.setLimit(1);
+        update.query();
+        if (!update.next()) return null;
+        return {
+            sysId: update.getValue('update_set'),
+            name: update.update_set.getDisplayValue(),
+            application: update.update_set.application.getDisplayValue(),
+            isDefault: update.update_set.is_default.toString() === 'true' || update.update_set.name.toString() === 'Default'
+        };
+    },
+
+    type: 'x_2272235_iau_UpdateSets'
+};
+&lt;/script&gt;&lt;sys_class_name&gt;sys_script_include&lt;/sys_class_name&gt;&lt;sys_id&gt;596e5add0c95f1544078dffc90874dcf&lt;/sys_id&gt;&lt;sys_name&gt;x_2272235_iau_UpdateSets&lt;/sys_name&gt;&lt;sys_package display_value="Global" source="global"&gt;global&lt;/sys_package&gt;&lt;sys_scope display_value="Global"&gt;global&lt;/sys_scope&gt;&lt;sys_update_name&gt;sys_script_include_596e5add0c95f1544078dffc90874dcf&lt;/sys_update_name&gt;&lt;/sys_script_include&gt;&lt;/record_update&gt;</payload>
+<payload_hash>-1211106001</payload_hash>
+<remote_update_set display_value="Instance Administrator Utilities - Global loader 0.1.0">200b7fa2aea09e4d4fd3c8da6efd098f</remote_update_set>
+<replace_on_upgrade>false</replace_on_upgrade>
+<sys_created_by>admin</sys_created_by>
+<sys_created_on>2026-12-11 15:55:53</sys_created_on>
+<sys_id>24120af75926c225851fc71625188d6f</sys_id>
+<sys_mod_count>0</sys_mod_count>
+<sys_recorded_at>1a265d16f030000001</sys_recorded_at>
+<sys_updated_by>admin</sys_updated_by>
+<sys_updated_on>2026-12-11 15:55:53</sys_updated_on>
+<table/>
+<target_name>x_2272235_iau_UpdateSets</target_name>
+<type>Script Include</type>
+<update_domain>global</update_domain>
+<update_guid>badd166e5228a5f16fd940fcad4923b0</update_guid>
+<update_guid_history>badd166e5228a5f16fd940fcad4923b0:-1211106001</update_guid_history>
+<update_set display_value=""/>
+<view/>
+</sys_update_xml>
+</unload>

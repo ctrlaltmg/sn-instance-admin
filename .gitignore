@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+@types/
+
+# Build output (npm run build / npm run release rebuild them)
+dist/
+target/
+build/
+*.tgz
+
+# ServiceNow SDK local state and installer state (scope remembered per instance, builds for other scopes)
+.now/
+.iau/
+
+# The SDK package is attached to each GitHub release instead of being committed
+release/*.zip
+
+# Credentials and local configuration: never commit these
+.env
+.env.*
+*.pem
+*.key
+.npmrc
+
+# Logs
+*.log
+npm-debug.log*
+
+# Editors, AI assistants and operating systems
+.vscode/
+.idea/
+.claude/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Private drafts kept next to the project
+COMMUNITY_POST.md

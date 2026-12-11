@@ -1,0 +1,529 @@
+/**
+ * IAUService (Script Include, scope x_2272235_iau, not client callable)
+ *
+ * Server-side logic behind the Instance Administrator Utilities REST API:
+ *   - getConfig()        team commands, feature flags and the caller's access
+ *   - validateCommands() the same rules the palette applies to custom commands
+ *   - findSysId()        which table a sys_id belongs to (respects ACLs)
+ *   - logScriptRun()     system log entry for every script-runner execution
+ *   - checkAccess()      the ACLs and query business rules behind a user's access to a table, record or field
+ *   - addToUpdateSet()   records into the current update set (through the global helper)
+ *
+ * Used by the Scripted REST API "Instance Administrator Utilities" and by the ATF suite.
+ */
+var IAUService = Class.create();
+
+IAUService.SCOPE = 'x_2272235_iau';
+IAUService.VERSION = '0.1.0';
+IAUService.USER_ROLE = 'x_2272235_iau.user';
+IAUService.POWER_ROLE = 'x_2272235_iau.power';
+IAUService.PROPERTY = {
+    SHARED_COMMANDS: 'x_2272235_iau.shared_commands',
+    SCRIPT_RUNNER_ENABLED: 'x_2272235_iau.script_runner.enabled',
+    SYSID_EXTRA_TABLES: 'x_2272235_iau.sysid_search.extra_tables'
+};
+/** Every script-runner run is written to the system log (syslog) with this prefix. */
+IAUService.SCRIPT_RUN_LOG_PREFIX = '[Instance Admin Utilities] Script run';
+/** Longest script text copied into the log entry. */
+IAUService.SCRIPT_LOG_LENGTH = 8000;
+IAUService.LIMITS = { commandName: 30, title: 80, query: 1000, hint: 40, script: 60000, updateSetRecords: 100, acls: 200 };
+/** Operations the access check knows. */
+IAUService.ACCESS_OPERATIONS = ['read', 'write', 'create', 'delete'];
+/**
+ * The Global Script Include that adds records to update sets. ServiceNow allows its API
+ * (GlideUpdateManager2) only in the global scope, so it ships with the global loader.
+ */
+IAUService.UPDATE_SET_HELPER = 'x_2272235_iau_UpdateSets';
+IAUService.NAME_PATTERN = /^[a-z0-9_]{1,80}$/i;
+IAUService.SYS_ID_PATTERN = /^[0-9a-f]{32}$/i;
+
+/** Tables checked for a sys_id after sys_metadata (sys_id lookups are index hits). */
+IAUService.SYSID_TABLES = [
+    'task', 'cmdb_ci', 'sys_user', 'sys_user_group', 'sys_user_role', 'sys_user_grmember', 'sys_user_has_role',
+    'sys_user_preference', 'sys_attachment', 'sys_journal_field', 'sys_email', 'sys_update_set', 'sys_update_xml',
+    'sys_update_version', 'sys_remote_update_set', 'sysapproval_approver', 'sc_item_option', 'sc_cart_item',
+    'kb_knowledge', 'alm_asset', 'ast_contract', 'cmn_location', 'cmn_department', 'core_company', 'cmn_schedule',
+    'sys_flow_context', 'sys_import_set', 'sys_import_set_run', 'ecc_queue', 'sys_trigger', 'sys_choice',
+    'sys_dictionary', 'sys_documentation', 'sys_ui_message', 'sys_audit_delete', 'sys_atf_test_result'
+];
+
+IAUService.prototype = {
+    initialize: function() {},
+
+    /** @returns {boolean} true for the app user role (admins always pass). */
+    hasUserAccess: function() {
+        return gs.hasRole(IAUService.USER_ROLE);
+    },
+
+    /** @returns {boolean} true for the power role (admins always pass). */
+    hasPowerAccess: function() {
+        return gs.hasRole(IAUService.POWER_ROLE);
+    },
+
+    /**
+     * Configuration returned by GET /api/x_2272235_iau/iau/config.
+     * @returns {{version: string, sharedCommands: Array, sharedCommandErrors: Array, scriptRunnerEnabled: boolean, hasPowerRole: boolean, updateSetHelper: boolean, platformBuild: string}}
+     */
+    getConfig: function() {
+        var parsed = [];
+        var errors = [];
+        var raw = gs.getProperty(IAUService.PROPERTY.SHARED_COMMANDS, '[]') || '[]';
+        try {
+            parsed = JSON.parse(raw);
+        } catch (e) {
+            errors.push('The property ' + IAUService.PROPERTY.SHARED_COMMANDS + ' is not valid JSON.');
+        }
+        var result = errors.length ? { valid: [], errors: errors } : this.validateCommands(parsed);
+        return {
+            version: IAUService.VERSION,
+            sharedCommands: result.valid,
+            sharedCommandErrors: result.errors,
+            scriptRunnerEnabled: this.isScriptRunnerEnabled(),
+            hasPowerRole: this.hasPowerAccess(),
+            updateSetHelper: this.hasUpdateSetHelper(),
+            platformBuild: this.getPlatformBuild()
+        };
+    },
+
+    /**
+     * The platform build for the report command (for example glide-brazil-...), or '' when the
+     * property cannot be read from this scope. No instance name or URL.
+     * @returns {string}
+     */
+    getPlatformBuild: function() {
+        var names = ['glide.buildtag', 'glide.buildname', 'glide.war'];
+        for (var i = 0; i < names.length; i++) {
+            try {
+                var value = String(gs.getProperty(names[i], '') || '').trim();
+                if (value) return value.substring(0, 120);
+            } catch (e) { /* not readable from this scope */ }
+        }
+        return '';
+    },
+
+    /**
+     * Cache key for a UI Script of the app: a fingerprint of its script, so it changes whenever the
+     * script changes, however it was saved (a form, an update set, an SDK install, which keeps the
+     * record's update time). Browsers cache .jsdbx files for a year, so the URL must change.
+     * @param {string} [scriptName] Defaults to the palette script.
+     * @returns {string} "<version>-<first 16 hex of the script's MD5>", or the app version if not found.
+     */
+    getCacheKey: function(scriptName) {
+        var script = new GlideRecord('sys_ui_script');
+        if (!script.get('name', scriptName || IAUService.SCOPE + '.iau_command_palette')) return IAUService.VERSION;
+        var text = script.getValue('script') || '';
+        var fingerprint;
+        try {
+            fingerprint = new GlideDigest().getMD5Hex(text).toLowerCase().substring(0, 16);
+        } catch (e) {
+            // Without GlideDigest: the length and the update time still change with most edits.
+            fingerprint = text.length + '-' + new GlideDateTime(script.getValue('sys_updated_on')).getNumericValue();
+        }
+        return IAUService.VERSION + '-' + fingerprint;
+    },
+
+    /** @returns {boolean} */
+    isScriptRunnerEnabled: function() {
+        return gs.getProperty(IAUService.PROPERTY.SCRIPT_RUNNER_ENABLED, 'true') === 'true';
+    },
+
+    /**
+     * Same rules as validateCustomCommands() in the UI Script.
+     * @param {*} items Parsed JSON.
+     * @returns {{valid: Array, errors: Array}}
+     */
+    validateCommands: function(items) {
+        var limits = IAUService.LIMITS;
+        var valid = [];
+        var errors = [];
+        if (!Array.isArray(items)) return { valid: valid, errors: ['The JSON must be an array of command objects.'] };
+
+        var commandPattern = new RegExp('^[a-z0-9._-]{1,' + limits.commandName + '}$', 'i');
+        for (var i = 0; i < items.length; i++) {
+            var item = items[i];
+            var prefix = 'Item ' + (i + 1) + ': ';
+            if (!item || typeof item !== 'object') { errors.push(prefix + 'must be an object.'); continue; }
+            if (!commandPattern.test(item.cmd || '')) { errors.push(prefix + '"cmd" is required (letters, digits, . _ -, max ' + limits.commandName + ').'); continue; }
+            var hasUrl = typeof item.url === 'string' && item.url.length > 0;
+            var hasTable = typeof item.table === 'string' && item.table.length > 0;
+            if (hasUrl === hasTable) { errors.push(prefix + 'provide either "url" or "table" (not both).'); continue; }
+            if (hasUrl && (!/^\/[^\/\\]/.test(item.url) || /^\/+(javascript|data):/i.test(item.url))) {
+                errors.push(prefix + '"url" must be a relative path starting with a single "/".');
+                continue;
+            }
+            if (hasTable && !/^[a-z0-9_]+$/i.test(item.table)) { errors.push(prefix + '"table" is not a valid table name.'); continue; }
+            if (item.query !== undefined && (typeof item.query !== 'string' || item.query.length > limits.query)) {
+                errors.push(prefix + '"query" must be a string under ' + limits.query + ' characters.');
+                continue;
+            }
+            var command = { cmd: String(item.cmd).toLowerCase(), title: String(item.title || item.cmd).substring(0, limits.title) };
+            if (hasUrl) command.url = item.url;
+            if (hasTable) command.table = item.table;
+            if (item.query) command.query = item.query;
+            if (item.isNew === true) command.isNew = true;
+            if (item.hint) command.hint = String(item.hint).substring(0, limits.hint);
+            valid.push(command);
+        }
+        return { valid: valid, errors: errors };
+    },
+
+    /**
+     * Finds the record a sys_id belongs to. Uses GlideRecordSecure, so callers only
+     * see records they are allowed to read.
+     * @param {string} sysId
+     * @param {boolean} deep Also scan every base table (slower).
+     * @returns {{matches: Array<{table: string, tableLabel: string, display: string, source: string}>, searchedTables: number}}
+     */
+    findSysId: function(sysId, deep) {
+        var matches = [];
+        var searched = 0;
+        if (!/^[0-9a-f]{32}$/i.test(sysId || '')) return { matches: matches, searchedTables: 0 };
+        var seen = {};
+        var self = this;
+
+        function check(table, source) {
+            if (!table || seen[table]) return;
+            seen[table] = true;
+            searched++;
+            try {
+                var record = new GlideRecordSecure(table);
+                if (!record.isValid()) return;
+                if (!record.get(sysId)) return;
+                var actualTable = record.getValue('sys_class_name') || table;
+                matches.push({
+                    table: actualTable,
+                    tableLabel: self._tableLabel(actualTable),
+                    display: record.getDisplayValue() || '',
+                    source: source
+                });
+            } catch (e) {
+                // Tables that this scope may not read are skipped.
+            }
+        }
+
+        check('sys_metadata', 'application file');
+        if (matches.length) return { matches: matches, searchedTables: searched };
+
+        var tables = IAUService.SYSID_TABLES.concat(this._extraTables());
+        for (var i = 0; i < tables.length && !matches.length; i++) check(tables[i], 'common table');
+
+        if (!matches.length && deep) {
+            var started = new Date().getTime();
+            var base = new GlideRecord('sys_db_object');
+            base.addNullQuery('super_class');
+            base.addQuery('name', 'NOT LIKE', 'v_%');
+            base.addQuery('name', 'NOT LIKE', 'ts_%');
+            base.addQuery('name', 'NOT LIKE', 'sys_rollback%');
+            base.orderBy('name');
+            base.setLimit(4000);
+            base.query();
+            while (base.next() && !matches.length) {
+                if (new Date().getTime() - started > 15000) break; // time budget
+                check(base.getValue('name'), 'base table scan');
+            }
+        }
+        return { matches: matches, searchedTables: searched };
+    },
+
+    /**
+     * Checks a script-runner request and writes it to the system log before it runs.
+     * The entry (System Logs > All, source x_2272235_iau) holds the user, the scope and the
+     * script, so no custom table is needed.
+     * @param {string} script
+     * @param {string} scopeName "global" or an application scope such as "x_acme_app".
+     * @returns {{ok: boolean, status: number, message?: string, scopeSysId?: string}}
+     */
+    logScriptRun: function(script, scopeName) {
+        if (!this.hasPowerAccess()) return { ok: false, status: 403, message: 'The ' + IAUService.POWER_ROLE + ' role is required.' };
+        if (!this.isScriptRunnerEnabled()) return { ok: false, status: 403, message: 'The script runner is turned off.' };
+        if (!script || typeof script !== 'string') return { ok: false, status: 400, message: 'A script is required.' };
+        if (script.length > IAUService.LIMITS.script) return { ok: false, status: 400, message: 'The script is longer than ' + IAUService.LIMITS.script + ' characters.' };
+
+        var scope = String(scopeName || 'global');
+        var scopeSysId = 'global';
+        if (scope !== 'global') {
+            var scopeRecord = new GlideRecord('sys_scope');
+            scopeRecord.addQuery('scope', scope);
+            scopeRecord.setLimit(1);
+            scopeRecord.query();
+            if (!scopeRecord.next()) return { ok: false, status: 400, message: 'Unknown scope "' + scope + '".' };
+            scopeSysId = scopeRecord.getUniqueValue();
+        }
+
+        var logged = script.length > IAUService.SCRIPT_LOG_LENGTH
+            ? script.substring(0, IAUService.SCRIPT_LOG_LENGTH) + '\n... (' + (script.length - IAUService.SCRIPT_LOG_LENGTH) + ' more characters)'
+            : script;
+        gs.warn(IAUService.SCRIPT_RUN_LOG_PREFIX + ' by ' + gs.getUserName() + ' in scope ' + scope + ':\n' + logged);
+        return { ok: true, status: 201, scopeSysId: scopeSysId };
+    },
+
+    /**
+     * Which ACLs decide whether a user may read, write, create or delete a table, a record or a
+     * field, how each one fares for that user, and which query business rules can hide records.
+     *
+     * Everything is read with GlideRecordSecure, so only callers who may read ACLs (admin,
+     * security_admin) get an answer. Roles, "applies to" and conditions are checked here; scripts
+     * are not run (they need the user's session): impersonate and use Debug Security for those.
+     * For the caller themself, the platform's own answer (canRead and so on) is included.
+     *
+     * @param {{table: string, operation?: string, sysId?: string, field?: string, user?: string}} input
+     *        user: a sys_id or user name; empty for the caller.
+     * @returns {{status: number, message?: string, result?: Object}}
+     */
+    checkAccess: function(input) {
+        input = input || {};
+        var table = String(input.table || '');
+        var operation = String(input.operation || 'read').toLowerCase();
+        var sysId = String(input.sysId || '');
+        var field = String(input.field || '');
+        if (!IAUService.NAME_PATTERN.test(table)) return { status: 400, message: 'A table name is required.' };
+        if (IAUService.ACCESS_OPERATIONS.indexOf(operation) < 0) return { status: 400, message: 'The operation must be one of ' + IAUService.ACCESS_OPERATIONS.join(', ') + '.' };
+        if (sysId && !IAUService.SYS_ID_PATTERN.test(sysId)) return { status: 400, message: 'A sys_id has 32 hexadecimal characters.' };
+        if (field && !IAUService.NAME_PATTERN.test(field)) return { status: 400, message: 'The field name is not valid.' };
+        var probe = new GlideRecord(table);
+        if (!probe.isValid()) return { status: 404, message: 'There is no table ' + table + '.' };
+        if (field && !probe.isValidField(field)) return { status: 404, message: table + ' has no field ' + field + '.' };
+        if (!new GlideRecordSecure('sys_security_acl').canRead()) return { status: 403, message: 'Reading ACLs needs the admin or security_admin role.' };
+
+        var user = this._accessUser(String(input.user || ''));
+        if (!user) return { status: 404, message: 'No user ' + input.user + ' that you may read.' };
+        var roles = this._userRoles(user.sysId);
+        var isAdmin = roles.indexOf('admin') > -1;
+
+        var record = null;
+        if (sysId) {
+            record = new GlideRecordSecure(table);
+            if (!record.get(sysId)) record = null;
+        }
+        var tables = new GlideTableHierarchy(table).getTables();
+        var recordNames = tables.concat(['*']);
+        var fieldNames = [];
+        if (field) {
+            tables.forEach(function(name) { fieldNames.push(name + '.' + field); });
+            fieldNames.push('*.' + field);
+            tables.forEach(function(name) { fieldNames.push(name + '.*'); });
+            fieldNames.push('*.*');
+        }
+        var order = recordNames.concat(fieldNames);
+        var acls = this._acls(order, operation);
+        // Record ACLs first, then field ACLs, each from the most specific name; deny-unless first.
+        acls.sort(function(a, b) {
+            return (order.indexOf(a.name) - order.indexOf(b.name)) || ((a.decision === 'deny' ? 0 : 1) - (b.decision === 'deny' ? 0 : 1)) || (a.name < b.name ? -1 : 1);
+        });
+        var self = this;
+        var isCaller = user.sysId === gs.getUserID();
+        acls.forEach(function(acl) { self._judgeAcl(acl, { roles: roles, isAdmin: isAdmin, record: record, isCaller: isCaller }); });
+
+        var result = {
+            table: table,
+            tables: tables,
+            operation: operation,
+            sysId: sysId,
+            recordFound: !!record,
+            recordDisplay: record ? record.getDisplayValue() : '',
+            field: field,
+            user: user,
+            userIsAdmin: isAdmin,
+            record: this._decide(acls, recordNames),
+            field_level: field ? this._decide(acls, fieldNames) : null,
+            acls: acls,
+            queryRules: this._queryRules(tables),
+            actual: null
+        };
+        // The platform's own answer, for the caller only (it evaluates scripts too).
+        if (user.sysId === gs.getUserID()) result.actual = this._actualAccess(table, record, field, operation);
+        return { status: 200, result: result };
+    },
+
+    /**
+     * Adds records to the caller's current update set, through the global helper.
+     * @param {string} table
+     * @param {string[]} sysIds At most LIMITS.updateSetRecords.
+     * @returns {{status: number, message?: string, result?: Object}}
+     */
+    addToUpdateSet: function(table, sysIds) {
+        if (!this.hasPowerAccess() || !gs.hasRole('admin')) return { status: 403, message: 'Adding records to an update set needs the admin and ' + IAUService.POWER_ROLE + ' roles.' };
+        if (!IAUService.NAME_PATTERN.test(String(table || ''))) return { status: 400, message: 'A table name is required.' };
+        if (!Array.isArray(sysIds) || !sysIds.length) return { status: 400, message: 'At least one sys_id is required.' };
+        if (sysIds.length > IAUService.LIMITS.updateSetRecords) return { status: 400, message: 'At most ' + IAUService.LIMITS.updateSetRecords + ' records at a time.' };
+        for (var i = 0; i < sysIds.length; i++) {
+            if (!IAUService.SYS_ID_PATTERN.test(String(sysIds[i]))) return { status: 400, message: '"' + sysIds[i] + '" is not a sys_id.' };
+        }
+        var helper = this._updateSetHelper();
+        if (!helper) {
+            return { status: 501, message: 'The global helper ' + IAUService.UPDATE_SET_HELPER + ' is not installed. Run the installer again, or use Setup check on the documentation page.' };
+        }
+        var outcome = helper.addRecords(String(table), sysIds.map(String));
+        return { status: outcome.status || 200, message: outcome.message, result: outcome.ok ? outcome : undefined };
+    },
+
+    /** @returns {boolean} true when the global helper is installed and active. */
+    hasUpdateSetHelper: function() {
+        return !!this._updateSetHelper();
+    },
+
+    _updateSetHelper: function() {
+        try {
+            var Helper = global[IAUService.UPDATE_SET_HELPER];
+            return typeof Helper === 'function' ? new Helper() : null;
+        } catch (e) {
+            return null;
+        }
+    },
+
+    _accessUser: function(value) {
+        var user = new GlideRecordSecure('sys_user');
+        var found = !value ? user.get(gs.getUserID())
+            : IAUService.SYS_ID_PATTERN.test(value) ? user.get(value)
+                : user.get('user_name', value);
+        if (!found) return null;
+        return { sysId: user.getUniqueValue(), userName: user.getValue('user_name'), name: user.getDisplayValue() };
+    },
+
+    /** Every role the user has, inherited ones included (sys_user_has_role lists both). */
+    _userRoles: function(userSysId) {
+        var roles = [];
+        var has = new GlideRecordSecure('sys_user_has_role');
+        has.addQuery('user', userSysId);
+        has.addQuery('state', 'active').addOrCondition('state', '');
+        has.query();
+        while (has.next()) {
+            var name = has.role.name.toString();
+            if (name && roles.indexOf(name) < 0) roles.push(name);
+        }
+        return roles;
+    },
+
+    _acls: function(names, operation) {
+        var acls = [];
+        var byId = {};
+        var acl = new GlideRecordSecure('sys_security_acl');
+        acl.addQuery('name', 'IN', names.join(','));
+        acl.addQuery('operation.name', operation);
+        acl.addQuery('type.name', 'record');
+        acl.addActiveQuery();
+        acl.setLimit(IAUService.LIMITS.acls);
+        acl.query();
+        var hasDecision = acl.isValidField('decision_type');
+        var hasAppliesTo = acl.isValidField('applies_to');
+        while (acl.next()) {
+            var item = {
+                sysId: acl.getUniqueValue(),
+                name: acl.getValue('name'),
+                description: acl.getValue('description') || '',
+                decision: hasDecision ? (acl.getValue('decision_type') || 'allow') : 'allow',
+                adminOverrides: acl.getValue('admin_overrides') === '1',
+                condition: acl.getValue('condition') || '',
+                appliesTo: hasAppliesTo ? (acl.getValue('applies_to') || '') : '',
+                hasScript: acl.getValue('advanced') === '1' && !!(acl.getValue('script') || '').trim(),
+                roles: []
+            };
+            byId[item.sysId] = item;
+            acls.push(item);
+        }
+        if (acls.length) {
+            var role = new GlideRecordSecure('sys_security_acl_role');
+            role.addQuery('sys_security_acl', 'IN', Object.keys(byId).join(','));
+            role.query();
+            while (role.next()) {
+                var owner = byId[role.getValue('sys_security_acl')];
+                if (owner) owner.roles.push(role.sys_user_role.name.toString());
+            }
+        }
+        return acls;
+    },
+
+    /** Roles, "applies to" and condition for one ACL; scripts are reported, not run. */
+    _judgeAcl: function(acl, who) {
+        var dynamic = function(text) { return /javascript:|DYNAMIC|gs\.getUser/i.test(text); };
+        acl.checks = {};
+        if (acl.appliesTo) {
+            acl.checks.appliesTo = !who.record ? 'unknown' : (GlideFilter.checkRecord(who.record, acl.appliesTo) ? 'pass' : 'fail');
+        }
+        if (acl.checks.appliesTo === 'fail') {
+            acl.result = 'does not apply';
+            return;
+        }
+        var adminPass = acl.adminOverrides && who.isAdmin;
+        acl.checks.roles = !acl.roles.length ? 'none'
+            : (adminPass || acl.roles.some(function(name) { return name === 'public' || who.roles.indexOf(name) > -1; })) ? 'pass' : 'fail';
+        if (acl.condition) {
+            // A condition that uses the user (javascript:gs.getUserID(), dynamic filters) is
+            // evaluated here as the caller, so for anyone else it is only known in their session.
+            if (dynamic(acl.condition)) acl.checks.conditionDependsOnUser = true;
+            acl.checks.condition = !who.record ? 'unknown'
+                : (acl.checks.conditionDependsOnUser && !who.isCaller) ? 'unknown'
+                    : (GlideFilter.checkRecord(who.record, acl.condition) ? 'pass' : 'fail');
+        }
+        if (acl.hasScript) acl.checks.script = adminPass ? 'skipped (admin overrides)' : 'not run';
+        var values = [acl.checks.roles, acl.checks.condition];
+        if (adminPass) acl.result = 'passes';
+        else if (values.indexOf('fail') > -1) acl.result = 'fails';
+        else if (acl.hasScript || values.indexOf('unknown') > -1 || acl.checks.conditionDependsOnUser) acl.result = 'depends';
+        else acl.result = 'passes';
+    },
+
+    /**
+     * How the platform combines the ACLs: the first name in order (most specific table first)
+     * that has allow ACLs decides, and the user needs one of them to pass; every deny-unless ACL
+     * that matches must pass too.
+     */
+    _decide: function(acls, names) {
+        var decidedBy = '';
+        var allow = [];
+        for (var i = 0; i < names.length && !decidedBy; i++) {
+            allow = acls.filter(function(acl) { return acl.name === names[i] && acl.decision !== 'deny' && acl.result !== 'does not apply'; });
+            if (allow.length) decidedBy = names[i];
+        }
+        var deny = acls.filter(function(acl) { return names.indexOf(acl.name) > -1 && acl.decision === 'deny' && acl.result !== 'does not apply'; });
+        var allowResult = !decidedBy ? 'none'
+            : allow.some(function(acl) { return acl.result === 'passes'; }) ? 'passes'
+                : allow.some(function(acl) { return acl.result === 'depends'; }) ? 'depends' : 'fails';
+        var denyResult = deny.some(function(acl) { return acl.result === 'fails'; }) ? 'fails'
+            : deny.some(function(acl) { return acl.result === 'depends'; }) ? 'depends' : 'passes';
+        var verdict = allowResult === 'none' ? 'no ACL'
+            : (allowResult === 'fails' || denyResult === 'fails') ? 'denied'
+                : (allowResult === 'depends' || denyResult === 'depends') ? 'depends' : 'granted';
+        return { verdict: verdict, decidedBy: decidedBy, allowAcls: allow.map(function(acl) { return acl.sysId; }), denyAcls: deny.map(function(acl) { return acl.sysId; }) };
+    },
+
+    _queryRules: function(tables) {
+        var rules = [];
+        var rule = new GlideRecordSecure('sys_script');
+        rule.addQuery('collection', 'IN', tables.join(','));
+        rule.addQuery('when', 'before');
+        rule.addQuery('action_query', true);
+        rule.addActiveQuery();
+        rule.orderBy('order');
+        rule.setLimit(50);
+        rule.query();
+        while (rule.next()) rules.push({ sysId: rule.getUniqueValue(), name: rule.getValue('name'), table: rule.getValue('collection'), condition: rule.getValue('condition') || '' });
+        return rules;
+    },
+
+    _actualAccess: function(table, record, field, operation) {
+        var target = record || new GlideRecordSecure(table);
+        var method = { read: 'canRead', write: 'canWrite', create: 'canCreate', delete: 'canDelete' }[operation];
+        var out = { record: !!target[method]() };
+        if (field && (operation === 'read' || operation === 'write')) {
+            // A GlideElement of an empty field is falsy, so test for null, not truthiness.
+            var element = target.getElement(field);
+            var check = element === null || element === undefined ? null : element[operation === 'read' ? 'canRead' : 'canWrite'];
+            out.field = typeof check === 'function' ? !!check.call(element) : null;
+        }
+        return out;
+    },
+
+    _extraTables: function() {
+        var raw = gs.getProperty(IAUService.PROPERTY.SYSID_EXTRA_TABLES, '') || '';
+        return raw.split(',').map(function(name) { return name.trim(); }).filter(function(name) { return /^[a-z0-9_]+$/i.test(name); });
+    },
+
+    _tableLabel: function(table) {
+        var descriptor = new GlideRecord('sys_db_object');
+        if (descriptor.get('name', table)) return descriptor.getValue('label') || table;
+        return table;
+    },
+
+    type: 'IAUService'
+};
