@@ -31,7 +31,7 @@
     "devDependencies": {
         "@servicenow/glide": "27.0.5",
         "@servicenow/sdk": "4.14.4",
-        "acorn": "8.14.0"
+        "acorn": "8.19.0"
     },
     "engines": {
         "node": ">=20"
