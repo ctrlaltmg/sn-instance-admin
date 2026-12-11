@@ -61,10 +61,10 @@ git commit -m "Instance Administrator Utilities 0.1.0"
 Create the repository on GitHub and push to it (`--private` while it is a beta; use `--public` to share it):
 
 ```bash
-gh repo create instance-administrator-utilities --private --source . --remote origin --push
+gh repo create sn-instance-admin --private --source . --remote origin --push
 ```
 
-If you prefer the GitHub website: create an empty repository named `instance-administrator-utilities` (no README, license or .gitignore), then run `git remote add origin https://github.com/<your-user>/instance-administrator-utilities.git` and `git push -u origin main`.
+If you prefer the GitHub website: create an empty repository named `sn-instance-admin` (no README, license or .gitignore), then run `git remote add origin https://github.com/<your-user>/sn-instance-admin.git` and `git push -u origin main`.
 
 Every push runs the workflow in `.github/workflows/ci.yml`: the build, the release files, the checks and the offline tests. The release files of each run are kept as an artifact.
 

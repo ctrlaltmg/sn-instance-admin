@@ -13,6 +13,14 @@
         "developer-tools",
         "atf"
     ],
+    "homepage": "https://github.com/ctrlaltmg/sn-instance-admin#readme",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/ctrlaltmg/sn-instance-admin.git"
+    },
+    "bugs": {
+        "url": "https://github.com/ctrlaltmg/sn-instance-admin/issues"
+    },
     "bin": {
         "iau-setup": "tools/installer/cli.js"
     },

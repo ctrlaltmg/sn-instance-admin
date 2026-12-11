@@ -17,7 +17,7 @@ A scoped application, built with the [ServiceNow SDK](https://github.com/service
 ## Quick start
 
 ```bash
-git clone <this repository> && cd instance-administrator-utilities
+git clone https://github.com/ctrlaltmg/sn-instance-admin.git && cd sn-instance-admin
 ```
 
 ```bash
@@ -135,7 +135,7 @@ The settings open at any time with `Ctrl + ;` or `Option/Alt + Shift + K`, even 
 You need Node.js 20 or later and an admin login on the instance.
 
 ```bash
-git clone <this repository> && cd instance-administrator-utilities
+git clone https://github.com/ctrlaltmg/sn-instance-admin.git && cd sn-instance-admin
 ```
 
 ```bash
