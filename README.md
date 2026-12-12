@@ -44,9 +44,9 @@ Then open any page in the instance and press `Option/Alt + K` (or `Ctrl + /`). `
 | | |
 |---|---|
 | ![Technical names on a classic form](docs/screenshots/form-names.png) **Technical names on a form.** Field names as small pills, choice values next to their labels. | ![Field details](docs/screenshots/field-details.png) **Field details.** Double-click a label: type, value, dictionary, client scripts and UI policies. |
-| ![Technical names on a list](docs/screenshots/list-names.png) **Lists.** Column names and table links. | ![Workspace](docs/screenshots/workspace.png) **Workspaces.** Names on Workspace forms and lists, and the palette. |
+| ![Technical names on a list](docs/screenshots/list-names.png) **Lists.** Column names and table links. | ![Workspace](docs/screenshots/workspace.png) **Workspaces.** Field names as the same pills on Workspace forms and lists, and the palette. |
 | ![Header](docs/screenshots/header.png) **Header.** Your instance label, and the update set switcher that opens from the header. | ![Access check](docs/screenshots/access.png) **Access check.** Which ACLs decide whether a user can read or write. |
-| ![Portal](docs/screenshots/portal.png) **Portals.** Variable names on Employee Center catalog items. | ![Settings](docs/screenshots/settings.png) **Settings.** Every switch is your own (`Ctrl + ;`); copy them to other instances. |
+| ![Portal](docs/screenshots/portal.png) **Portals.** Variable names as pills on Employee Center catalog items. | ![Settings](docs/screenshots/settings.png) **Settings.** Grouped in tabs that always fit the window; every switch is your own (`Ctrl + ;`), and you can copy them to other instances. |
 | ![Compare versions](docs/screenshots/diff.png) **Compare versions.** A record against its versions, field by field. | ![Documentation](docs/screenshots/docs.png) **Documentation in the instance.** With a live demo and a Setup check. |
 
 ---
@@ -60,11 +60,13 @@ Then open any page in the instance and press `Option/Alt + K` (or `Ctrl + /`). `
 | Classic form labels | Short description `short_description` (the name as a small pill) |
 | Choice options | `2 - High \| 2` |
 | Classic list columns and titles | Number `number`, Incidents `incident ↗` (pills) |
-| Workspace form fields and choices | `Caller \| caller_id`, `New \| 1` |
-| Workspace list columns | `Number \| number` |
-| Portal forms and catalog items (Service Portal, Employee Center) | `Topic \| topic`, `Edit Ownership Group \| edit_group` |
+| Workspace form fields, drop-downs included | Caller `caller_id` (pill) |
+| Workspace choices | `New \| 1` |
+| Workspace list columns | Number `number` (pill) |
+| Portal forms and catalog items (Service Portal, Employee Center) | Topic `topic`, Edit Ownership Group `edit_group` (pills) |
 
 - Names are added while the page loads, so labels do not change after the page is shown.
+- Field names are the same small pills everywhere: Classic UI, Workspaces and portals. The label text itself is not changed. Choice values follow after ` | ` in the option text, because a drop-down option cannot hold a pill.
 - Double-click a label (Classic UI, Workspace or portal) for field details: type, reference, value, mandatory, dictionary entry or variable definition, and links.
 - On portals, an optional link to the widget editor shows at the corner of the widget under the pointer (setting *Widget links in portals*, off by default). It is drawn over the page and never changes its layout.
 - `tn` hides or shows them on the current page without a reload.
@@ -120,7 +122,7 @@ Each user decides what they see (all stored as user preferences named `iau.*`, c
 | Colors: instance theme, follow the system, light or dark | Instance theme |
 | Palette shortcut: `/`, `Ctrl/Cmd + K`, `Option/Alt + K` only, or keys you record | `/` |
 
-The settings open at any time with `Ctrl + ;` or `Option/Alt + Shift + K`, even with the master switch off. `:export` copies your settings and custom commands; `:import` pastes them on another instance, after checking every value.
+The settings open at any time with `Ctrl + ;` or `Option/Alt + Shift + K`, even with the master switch off. They are grouped in three tabs, like ServiceNow's own Preferences: **General** (master switch, commands for every page, privacy mode, colors, palette shortcut), **Technical names** (Classic UI, Workspaces, portals, UI action links, widget links) and **Header and label** (scope and update set, instance label, its text and color). The dialog always fits the window, only the open tab scrolls, and it reopens on the tab you used last. `:export` copies your settings and custom commands; `:import` pastes them on another instance, after checking every value.
 
 ### Documentation in the instance
 
@@ -200,6 +202,8 @@ Workspaces do not load Global UI Scripts. The Next Experience shell is a single-
 
 Only a Workspace that is the first page of a tab without passing through such a page (an address typed or pasted in the browser, a browser bookmark, a link in an email) starts without the app. ServiceNow loads no UI Scripts in Workspaces and gives apps no hook to run in them. There, any of these loads it: open a classic page in that tab once; open the launcher link `/x_<prefix>_iau_open.do?target=/now/sow/home` instead (command `ws.link` copies one for the page you are on); or use the bookmarklet on the documentation page. None of them is required for normal use.
 
+The same goes for **Home** right after you sign in: Home is a Next Experience page, so the palette keys do nothing there until a classic page (a list or a form) has opened in that tab. To have the palette from the first page, start your session from the launcher link `/x_<prefix>_iau_open.do?target=/now/nav/ui/home` (for example as your instance bookmark: signing in brings you back to it).
+
 ---
 
 ## Repository layout
@@ -272,6 +276,8 @@ See [CHANGELOG.md](CHANGELOG.md). Planned next: translations, technical paths in
 ## Known limits
 
 - A Workspace, UI Builder or Workflow Studio page opened as the first page of a tab (typed address, bookmark, email link) starts without the app: the platform loads no UI Scripts there. A classic page in that tab, the launcher link (`ws.link`) or a new tab opened from a page with the app loads it.
+- Home after signing in is such a page too: the palette keys work there once a classic page has opened in the tab, or from the start when the session begins at `/x_<prefix>_iau_open.do?target=/now/nav/ui/home`.
+- UI action links cover UI actions and declarative actions. Buttons the platform builds into the form header (*Follow*, *Discuss*) are not UI actions and have no link, and the actions inside a Workspace's *More actions* menu cannot be told apart, so they have none either.
 - In Workspaces, technical names cover form fields, choices and list columns, not the record header or custom components.
 - Messages, commands and documentation are in English only.
 - `list.copy` copies the rows shown (or selected), not every record of the filter.

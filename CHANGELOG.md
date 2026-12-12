@@ -26,6 +26,9 @@ The first beta. Installing 0.1.0 upgrades 0.0.1 and 0.0.2 in place.
 - `npm run uninstall`: removes the global loader, the update set helper and the portal include with its theme links (after asking; `--dry-run` only reads), and says how to delete the app.
 
 ### Changed
+- The settings are grouped in tabs (General, Technical names, Header and label), like ServiceNow's own Preferences. The dialog always fits the window; only the open group scrolls.
+- Field and variable names on Workspace forms and portal forms are the same pills as on classic forms (Workspace drop-downs and portal checkboxes included), drawn next to the label without changing its text. Choice values stay in the choices' text, as in classic drop-downs.
+- The launcher link accepts Home: `/x_<prefix>_iau_open.do?target=/now/nav/ui/home` starts a session with the palette on Home, which loads no UI Scripts on its own.
 - Follows the ServiceNow SDK's guidance: the REST API is protected by a REST ACL (role `x_<prefix>_iau.user`) as well as the checks in each handler; the handlers are server modules; the app runs in ECMAScript 2021 mode; the properties can be changed only by admins, and `script_runner.enabled` is private, so an update set cannot turn the script runner on.
 - The script runner is off when its property is missing; before, a missing property counted as on.
 - The source uses a neutral build scope, `x_iau_app`. `npm run setup` still installs under `x_<prefix>_iau`, from the instance's vendor prefix, and an app installed earlier with the project's own record ids keeps them, so it upgrades in place.
