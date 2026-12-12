@@ -451,6 +451,7 @@
         /** Entries currently shown in the active list view. */ visibleEntries: [],
         selectedIndex: 0,
         /** Open palette nodes, or null. */ palette: null,
+        /** The settings group last shown. */ settingsTab: 'general',
         /** app is the master switch (on unless turned off); the others need it on. */
         enabled: { app: true, classic: false, workspaceFields: false, headerContext: false, portal: false, portalWidgets: false, uiActionLinks: false, instanceLabel: true, allCommands: false, privacy: false },
         /** Choices with more than two values: colors and the palette shortcut. */
@@ -472,9 +473,9 @@
         /** Timings of the app's own jobs and the requests it sends (see "perf"). */
         perf: { jobs: new Map(), requests: 0, paths: [] },
         /** Technical names on Workspace forms (top window only). */
-        workspaceNames: { active: false, override: null, timer: 0, elements: new Set(), listLabels: new Set(), listStyles: new Set() },
+        workspaceNames: { active: false, override: null, timer: 0, elements: new Set(), fieldLabels: new Set(), listLabels: new Set(), listStyles: new Set() },
         /** Technical names on portal forms: the fields changed, so they can be restored. */
-        portalNames: { active: false, override: null, timer: 0, fields: [] },
+        portalNames: { active: false, override: null, timer: 0, fields: [], labels: new Set() },
         uiActionLinks: { timer: 0 },
         /** @type {Map<string, string|null>} action sys_id -> its table */
         uiActionTables: new Map(),
@@ -1419,6 +1420,19 @@
             '.sn-tn-body{padding:12px 16px}',
             '.sn-tn-warning{margin:0;padding:10px 16px;background:var(--tn-warn-bg);color:var(--tn-warn);font-size:13px}',
             '.sn-tn-switch{display:flex;align-items:center;gap:12px;padding:12px 16px;cursor:pointer}',
+            // Settings: groups as tabs (as in ServiceNow's Preferences). The dialog keeps one height
+            // that fits the window; only the open group scrolls. Two classes, to outrank the
+            // platform's button:not(.btn) rule.
+            '.sn-tn-settings-dialog{display:flex;flex-direction:column;height:min(560px,84vh);max-height:84vh}',
+            '.sn-tn-settings{display:flex;flex:1;min-height:0}',
+            '.sn-tn-tabs{flex:none;width:190px;padding:8px;border-right:1px solid var(--tn-line);display:flex;flex-direction:column;gap:2px;overflow-y:auto}',
+            '.sn-tn-tabs .sn-tn-tab{display:block;width:100%;text-align:left;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;padding:8px 12px;cursor:pointer;transition:background-color .14s ease-out}',
+            '.sn-tn-tabs .sn-tn-tab:hover{background:var(--tn-hi)}.sn-tn-tabs .sn-tn-tab[aria-selected="true"]{background:var(--tn-hi);color:var(--tn-accent);font-weight:600}',
+            '.sn-tn-tabs .sn-tn-tab:focus-visible{outline:2px solid var(--tn-accent);outline-offset:-2px}',
+            '.sn-tn-panels{flex:1;min-width:0;overflow-y:auto;overscroll-behavior:contain}',
+            '.sn-tn-panel[hidden]{display:none}.sn-tn-panel-title{padding:14px 16px 2px;font-weight:600;font-size:15px}',
+            '.sn-tn-settings-dialog>.sn-tn-foot,.sn-tn-settings-dialog>.sn-tn-bar,.sn-tn-settings-dialog>.sn-tn-head{flex:none}',
+            '@media (max-width:600px){.sn-tn-settings{flex-direction:column}.sn-tn-tabs{width:auto;flex-direction:row;border-right:0;border-bottom:1px solid var(--tn-line);overflow-x:auto}.sn-tn-tabs .sn-tn-tab{width:auto;white-space:nowrap}.sn-tn-panel-title{display:none}}',
             '.sn-tn-switch input{width:18px;height:18px;accent-color:var(--tn-accent)}',
             '.sn-tn-choice{justify-content:space-between}.sn-tn-choice select{max-width:55%}.sn-tn-switch input.sn-tn-field[type=text]{width:14em;max-width:55%;height:auto;flex:none}',
             '.sn-tn-controls{display:flex;gap:6px;align-items:center;max-width:62%}.sn-tn-controls select{max-width:none;min-width:0;flex:1}.sn-tn-controls .sn-tn-btn{white-space:nowrap}',
@@ -1531,6 +1545,7 @@
         const { dialog } = ensurePaletteShell();
         const newView = dialog.getAttribute('aria-label') !== label && dialog.childElementCount > 0;
         dialog.replaceChildren();
+        dialog.classList.remove('sn-tn-settings-dialog');
         dialog.setAttribute('aria-label', label);
         // A short fade when the palette moves to another view (not when a view draws itself again).
         if (newView && !reducedMotion()) {
@@ -1904,6 +1919,7 @@
         togglePortalNamesSwitch: () => toggleSwitch('portal'),
         togglePortalWidgetsSwitch: () => toggleSwitch('portalWidgets'),
         editInstanceLabel: () => {
+            state.settingsTab = 'header'; // the tab that holds the label text
             showSettingsView();
             const input = state.palette?.dialog.querySelector('[data-sn-tn-label-text]');
             input?.scrollIntoView({ block: 'center' });
@@ -2380,12 +2396,30 @@
         showToast(saved ? ('' + label + ': ' + (wanted ? 'on' : 'off') + '.') : ('Could not save the preference for ' + label + '.'));
     }
 
+    /**
+     * The settings in groups, shown as tabs like ServiceNow's own Preferences: the groups on the
+     * left, one group at a time on the right. The dialog has a fixed height and only the group
+     * scrolls, so it never runs past the window. On narrow windows the tabs sit on top.
+     */
+    const SETTINGS_GROUPS = Object.freeze([
+        { id: 'general', label: 'General', items: ['app', 'allCommands', 'privacy', 'choice:theme', 'choice:shortcut'] },
+        { id: 'names', label: 'Technical names', items: ['classic', 'workspaceFields', 'portal', 'uiActionLinks', 'portalWidgets'] },
+        { id: 'header', label: 'Header and label', items: ['headerContext', 'instanceLabel', 'labelText', 'choice:labelColor'] }
+    ]);
+
     function showSettingsView() {
         const dialog = replaceDialogContent('Instance Administrator Utilities settings');
+        dialog.classList.add('sn-tn-settings-dialog');
         const message = createElement('div', { class: 'sn-tn-foot', 'aria-live': 'polite' }, 'Changes are saved and applied right away.');
         dialog.append(createElement('div', { class: 'sn-tn-head' }, 'Instance Administrator Utilities settings'));
 
-        for (const { key, label, description } of SETTINGS_SWITCHES) {
+        const say = (text, error = false) => {
+            message.className = 'sn-tn-foot' + (error ? ' err' : '');
+            message.textContent = text;
+        };
+
+        const switchRow = (key) => {
+            const { label, description } = SETTINGS_SWITCHES.find((item) => item.key === key);
             const row = createElement('label', { class: 'sn-tn-switch' });
             const checkbox = createElement('input', { type: 'checkbox', role: 'switch', 'data-sn-tn-switch': key });
             const text = createElement('span', {}, label);
@@ -2393,22 +2427,21 @@
             checkbox.checked = state.enabled[key];
             if (key !== 'app') row.setAttribute('data-sn-tn-dependent', '');
             row.append(checkbox, text);
-            dialog.append(row);
             checkbox.addEventListener('change', async () => {
                 const wanted = checkbox.checked;
                 if (await setSwitch(key, wanted)) {
                     markDependents(dialog);
-                    message.className = 'sn-tn-foot';
-                    message.textContent = ('' + label + ' ' + (wanted ? 'on' : 'off') + '.');
+                    say('' + label + ' ' + (wanted ? 'on' : 'off') + '.');
                 } else {
                     checkbox.checked = !wanted;
-                    message.className = 'sn-tn-foot err';
-                    message.textContent = ('Could not save the preference for ' + label + '.');
+                    say('Could not save the preference for ' + label + '.', true);
                 }
             });
-        }
-        for (const [key, { name, label, description, options }] of Object.entries(CHOICE_PREFERENCES)) {
-            if (key === 'labelColor') dialog.append(labelTextRow(message));
+            return row;
+        };
+
+        const choiceRow = (key) => {
+            const { name, label, description, options } = CHOICE_PREFERENCES[key];
             const row = createElement('label', { class: 'sn-tn-switch sn-tn-choice', 'data-sn-tn-dependent': '' });
             const text = createElement('span', {}, label);
             text.append(createElement('small', {}, description));
@@ -2431,7 +2464,6 @@
             } else {
                 row.append(text, select);
             }
-            dialog.append(row);
             select.addEventListener('change', async () => {
                 const previous = state.choices[key];
                 const wanted = select.value;
@@ -2440,27 +2472,82 @@
                     rememberSwitches();
                     applyThemeChoice();
                     applyInstanceLabel();
-                    message.className = 'sn-tn-foot';
-                    message.textContent = ('' + label + ': ' + select.selectedOptions[0].textContent + '.');
+                    say('' + label + ': ' + select.selectedOptions[0].textContent + '.');
                 } else {
                     select.value = previous;
-                    message.className = 'sn-tn-foot err';
-                    message.textContent = ('Could not save the preference for ' + label + '.');
+                    say('Could not save the preference for ' + label + '.', true);
                 }
             });
+            return row;
+        };
+
+        const buildItem = (item) => {
+            if (item === 'labelText') return labelTextRow(message);
+            if (item.startsWith('choice:')) return choiceRow(item.slice(7));
+            return switchRow(item);
+        };
+
+        const layout = createElement('div', { class: 'sn-tn-settings' });
+        const tabList = createElement('div', { class: 'sn-tn-tabs', role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': 'Settings groups' });
+        const panels = createElement('div', { class: 'sn-tn-panels' });
+        const tabs = [];
+        const selected = SETTINGS_GROUPS.some((group) => group.id === state.settingsTab) ? state.settingsTab : SETTINGS_GROUPS[0].id;
+
+        const select = (id, { focus = false } = {}) => {
+            state.settingsTab = id;
+            for (const tab of tabs) {
+                const on = tab.getAttribute('data-sn-tn-tab') === id;
+                tab.setAttribute('aria-selected', String(on));
+                tab.tabIndex = on ? 0 : -1;
+                if (on && focus) tab.focus();
+            }
+            for (const panel of panels.children) panel.hidden = panel.getAttribute('data-sn-tn-panel') !== id;
+            panels.scrollTop = 0;
+        };
+
+        for (const group of SETTINGS_GROUPS) {
+            const tab = createElement('button', {
+                class: 'sn-tn-tab', type: 'button', role: 'tab', id: 'sn-tn-tab-' + group.id,
+                'aria-controls': 'sn-tn-panel-' + group.id, 'data-sn-tn-tab': group.id
+            }, group.label);
+            tab.addEventListener('click', () => select(group.id));
+            tabs.push(tab);
+            tabList.append(tab);
+            const panel = createElement('div', {
+                class: 'sn-tn-panel', role: 'tabpanel', id: 'sn-tn-panel-' + group.id,
+                'aria-labelledby': 'sn-tn-tab-' + group.id, 'data-sn-tn-panel': group.id
+            });
+            panel.append(createElement('div', { class: 'sn-tn-panel-title' }, group.label));
+            for (const item of group.items) panel.append(buildItem(item));
+            panels.append(panel);
         }
+        // Arrow keys move between the groups, as in any tab list.
+        tabList.addEventListener('keydown', (event) => {
+            const index = tabs.indexOf(event.target);
+            if (index < 0) return;
+            const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+            const target = step ? tabs[(index + step + tabs.length) % tabs.length]
+                : event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1] : null;
+            if (!target) return;
+            event.preventDefault();
+            event.stopPropagation();
+            select(target.getAttribute('data-sn-tn-tab'), { focus: true });
+        });
+        layout.append(tabList, panels);
+
         const bar = createElement('div', { class: 'sn-tn-bar' });
         const closeButton = createElement('button', { class: 'sn-tn-btn primary', type: 'button' }, 'Close');
         const copyButton = createElement('button', { class: 'sn-tn-btn', type: 'button', 'data-sn-tn-export': '' }, 'Copy my settings');
         copyButton.title = 'Your own settings: switches, colors, instance label and its color, shortcuts, custom commands and :keys. Not system properties';
         const pasteButton = createElement('button', { class: 'sn-tn-btn', type: 'button', 'data-sn-tn-import': '' }, 'Paste settings');
         bar.append(closeButton, copyButton, pasteButton);
-        dialog.append(message, bar);
+        dialog.append(layout, message, bar);
         closeButton.addEventListener('click', closePalette);
         copyButton.addEventListener('click', () => copySettings());
         pasteButton.addEventListener('click', () => showSettingsImport());
+        select(selected);
         markDependents(dialog);
-        dialog.querySelector('input')?.focus();
+        tabs.find((tab) => tab.tabIndex === 0)?.focus();
     }
 
     /**
@@ -3131,8 +3218,12 @@
     /**
      * Workspace form fields are components with context="form", a name attribute (the field)
      * and a label property (sn-record-input-connected, sn-record-reference-connected,
-     * sn-record-choice-connected, now-record-date-picker...). Setting the properties re-renders
-     * the field; nothing is saved to the record. Safe to call repeatedly.
+     * sn-record-choice-connected, now-record-date-picker...). The field name is drawn as a pill,
+     * as on classic forms: a CSS ::after rule shows the name from an attribute on the rendered
+     * label (the label around span.now-form-field-label-text in the input's shadow root), so the label text and
+     * the component's own re-renders are left alone. Choice values are added to the choices'
+     * text, as in classic drop-downs (an option cannot hold a pill). Nothing is saved to the
+     * record. Safe to call repeatedly: fields whose label is not drawn yet are done next time.
      * @param {ParentNode} [root]
      * @returns {number} How many fields changed.
      */
@@ -3143,9 +3234,11 @@
             const fieldName = element.getAttribute('name');
             if (!fieldName) return;
             let touched = false;
-            const label = element.label;
-            if (typeof label === 'string' && label && !hasSuffix(label, fieldName)) {
-                element.label = label + CONFIG.separator + fieldName;
+            const labelText = workspaceFieldLabel(element);
+            if (labelText && labelText.getAttribute('data-iau-name') !== fieldName) {
+                labelText.setAttribute('data-iau-name', fieldName);
+                addNameStyle(labelText, WORKSPACE_FIELD_STYLE_ID, WORKSPACE_FIELD_CSS);
+                state.workspaceNames.fieldLabels.add(labelText);
                 touched = true;
             }
             const choices = element.choices;
@@ -3162,6 +3255,42 @@
         });
         state.workspaceNames.active = true;
         return changed;
+    }
+
+    /**
+     * The rendered label of a Workspace form field, in its own or a nested shadow root: the
+     * element around span.now-form-field-label-text, a <label> on inputs and a
+     * span.now-form-field-label-label on drop-downs (now-select). The pill goes there, not on the
+     * text span, which clips its overflow and uses its own ::after.
+     */
+    function workspaceFieldLabel(field) {
+        let found = null;
+        const visit = (root) => {
+            const text = root.querySelector('.now-form-field-label-text');
+            found = text ? text.closest('label, .now-form-field-label-label') : null;
+            if (found) return;
+            for (const element of root.querySelectorAll('*')) {
+                if (element.shadowRoot) visit(element.shadowRoot);
+                if (found) return;
+            }
+        };
+        visit(field.shadowRoot ?? field);
+        return found;
+    }
+
+    /**
+     * Adds a name-pill style rule once to the shadow root (or document) that holds node.
+     * Styles cannot reach into shadow roots from outside, so each root gets its own copy.
+     */
+    function addNameStyle(node, id, css) {
+        const host = node.getRootNode();
+        const styleParent = host instanceof ShadowRoot ? host : document.head;
+        if (!styleParent || styleParent.querySelector('#' + id)) return;
+        const style = document.createElement('style');
+        style.id = id;
+        style.textContent = css;
+        styleParent.appendChild(style);
+        state.workspaceNames.listStyles.add(style);
     }
 
     /**
@@ -3182,18 +3311,7 @@
             if (!label || label.getAttribute('data-iau-name') === key) return;
             label.setAttribute('data-iau-name', key);
             state.workspaceNames.listLabels.add(label);
-            const host = element.getRootNode();
-            const styleParent = host instanceof ShadowRoot ? host : document.head;
-            if (!styleParent.querySelector('#' + WORKSPACE_LIST_STYLE_ID)) {
-                const style = document.createElement('style');
-                style.id = WORKSPACE_LIST_STYLE_ID;
-                // A pill, as on classic pages; ::after content is not part of the label's text.
-                style.textContent = '.header-cell-button-label[data-iau-name]::after{content:attr(data-iau-name);display:inline-block;margin-left:6px;padding:0 7px;border-radius:999px;'
-                    + 'font:500 10.5px/16px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;vertical-align:baseline;white-space:nowrap;'
-                    + 'color:rgb(var(--now-color--primary-2,24,86,184));background:rgba(var(--now-color--primary-1,31,111,235),.10);border:1px solid rgba(var(--now-color--primary-1,31,111,235),.28)}';
-                styleParent.appendChild(style);
-                state.workspaceNames.listStyles.add(style);
-            }
+            addNameStyle(label, WORKSPACE_LIST_STYLE_ID, WORKSPACE_LIST_CSS);
             changed++;
         });
         if (changed) state.workspaceNames.active = true;
@@ -3204,11 +3322,14 @@
     function removeWorkspaceDecorations() {
         for (const label of state.workspaceNames.listLabels) label.removeAttribute('data-iau-name');
         state.workspaceNames.listLabels.clear();
+        for (const label of state.workspaceNames.fieldLabels) label.removeAttribute('data-iau-name');
+        state.workspaceNames.fieldLabels.clear();
         for (const style of state.workspaceNames.listStyles) style.remove();
         state.workspaceNames.listStyles.clear();
         for (const element of state.workspaceNames.elements) {
+            // Labels changed by earlier versions, which wrote the name into the label text.
             const fieldName = element.getAttribute('name');
-            if (typeof element.label === 'string') element.label = withoutSuffix(element.label, fieldName);
+            if (typeof element.label === 'string' && hasSuffix(element.label, fieldName)) element.label = withoutSuffix(element.label, fieldName);
             if (Array.isArray(element.choices)) {
                 element.choices = element.choices.map((choice) => (choice?.value && hasSuffix(choice.displayValue, choice.value)
                     ? { ...choice, displayValue: withoutSuffix(choice.displayValue, choice.value) }
@@ -3220,6 +3341,15 @@
     }
 
     const WORKSPACE_LIST_STYLE_ID = 'iau-list-names-style';
+    const WORKSPACE_FIELD_STYLE_ID = 'iau-field-names-style';
+    /** The classic pill (.sn-tn-pill) as a ::after rule, for labels drawn by Next Experience components. */
+    const PILL_RULE = 'display:inline-block;margin-left:6px;padding:0 7px;border-radius:999px;vertical-align:baseline;white-space:nowrap;'
+        + 'font:500 11px/17px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:0;text-transform:none;'
+        + 'color:rgb(var(--now-color--primary-2,24,86,184));background:rgba(var(--now-color--primary-1,31,111,235),.10);'
+        + 'border:1px solid rgba(var(--now-color--primary-1,31,111,235),.28)';
+    const WORKSPACE_FIELD_CSS = '.now-form-field-label-label[data-iau-name]::after,label[data-iau-name]::after{content:attr(data-iau-name);' + PILL_RULE + ';flex:none;align-self:center}';
+    // List headers use the smaller pill of classic list headers (th .sn-tn-pill).
+    const WORKSPACE_LIST_CSS = '.header-cell-button-label[data-iau-name]::after{content:attr(data-iau-name);' + PILL_RULE + ';margin-left:5px;font-size:10.5px;line-height:16px}';
 
     /* ---------- Names in Flow Designer and UI Builder ----------
      * Both builders are Next Experience pages, so they follow "Technical names in Workspaces".
@@ -4180,15 +4310,37 @@
     }
 
     /**
-     * Field and variable names on portal labels, values on choices.
+     * Field and variable names on portal labels, values on choices. The name is a pill, as on
+     * classic forms: a CSS ::after rule draws it from an attribute on the label the portal
+     * rendered (span#sp_field_label_<name>, or the text of a checkbox), so Angular's model
+     * and the label text stay as they are. A field whose label is not found on the page gets
+     * the name in its label text instead, once the page has drawn its labels (or at once for
+     * forms passed in). Choice values are added to the choices' text, as in classic drop-downs.
+     * @param {Array} [forms] The spModel forms; all forms on the page when left out.
      * @returns {number} How many fields changed.
      */
-    function decoratePortalForms(forms = portalForms()) {
+    function decoratePortalForms(forms) {
+        const explicit = Array.isArray(forms);
+        const list = explicit ? forms : portalForms();
+        const labelsDrawn = explicit || Boolean(document.querySelector('[id^="sp_field_label_"], label.field-label'));
         let changed = 0;
-        for (const form of forms) {
+        for (const form of list) {
             for (const [name, field] of portalFields(form)) {
                 let touched = false;
-                if (typeof field.label === 'string' && field.label && !hasSuffix(field.label, name)) {
+                const labelNode = portalLabelNode(name);
+                if (labelNode) {
+                    if (labelNode.getAttribute('data-iau-pill') !== name) {
+                        labelNode.setAttribute('data-iau-pill', name);
+                        addPortalPillStyle();
+                        state.portalNames.labels.add(labelNode);
+                        touched = true;
+                    }
+                    // A name written into the text before the label was drawn: the pill shows it now.
+                    if (hasSuffix(field.label, name)) {
+                        form.setLabelOf(name, withoutSuffix(field.label, name));
+                        touched = true;
+                    }
+                } else if (labelsDrawn && typeof field.label === 'string' && field.label && !hasSuffix(field.label, name)) {
                     form.setLabelOf(name, field.label + CONFIG.separator + name);
                     touched = true;
                 }
@@ -4199,7 +4351,7 @@
                     touched = true;
                 }
                 if (touched) {
-                    state.portalNames.fields.push({ form, name });
+                    if (!state.portalNames.fields.some((item) => item.form === form && item.name === name)) state.portalNames.fields.push({ form, name });
                     changed++;
                 }
             }
@@ -4207,6 +4359,26 @@
         state.portalNames.active = true;
         if (changed) portalRootScope()?.$applyAsync();
         return changed;
+    }
+
+    /** The rendered label text of a portal field or variable, or null when it is not drawn. */
+    function portalLabelNode(name) {
+        const byId = document.getElementById('sp_field_label_' + name);
+        if (byId) return byId;
+        const escaped = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(name) : name.replace(/["\\]/g, '\\$&');
+        const label = document.querySelector('label > input[type="checkbox"][name="' + escaped + '"]')?.parentElement ?? null;
+        // The checkbox text is a block span of its own: the pill goes there, on the same line as the text.
+        return label?.querySelector(':scope > .boolean-control') ?? label;
+    }
+
+    const PORTAL_PILL_STYLE_ID = 'iau-portal-names-style';
+
+    function addPortalPillStyle() {
+        if (document.getElementById(PORTAL_PILL_STYLE_ID) || !document.head) return;
+        const style = document.createElement('style');
+        style.id = PORTAL_PILL_STYLE_ID;
+        style.textContent = '[data-iau-pill]::after{content:attr(data-iau-pill);' + PILL_RULE + '}';
+        document.head.appendChild(style);
     }
 
     /**
@@ -4352,6 +4524,9 @@
 
     function removePortalDecorations() {
         removePortalWidgetNames();
+        for (const label of state.portalNames.labels) label.removeAttribute('data-iau-pill');
+        state.portalNames.labels.clear();
+        document.getElementById(PORTAL_PILL_STYLE_ID)?.remove();
         for (const { form, name } of state.portalNames.fields) {
             const field = form.getField?.(name);
             if (!field) continue;
@@ -5946,8 +6121,12 @@
      * Link: /x_iau_app_open.do?target=/now/sow/home (command ws.link copies one).
      */
     const LAUNCHER_PATH = '/' + APP_SCOPE + '_open.do';
-    /** Same-origin Workspace paths only: /now/<workspace>/..., not the shell itself, no other host. */
-    const WORKSPACE_TARGET_PATTERN = /^\/now\/(?!nav\/)[A-Za-z0-9_\-.~%/]+(\?[^#\s]*)?$/;
+    /**
+     * Same-origin paths only, no other host: Workspace pages (/now/<workspace>/...) and the
+     * shell's Home (/now/nav/ui/home). No classic page loads on Home, so a session that starts
+     * there (signing in lands on Home) has the palette only when it starts on this page.
+     */
+    const WORKSPACE_TARGET_PATTERN = /^\/now\/(?:(?!nav\/)[A-Za-z0-9_\-.~%/]+|nav\/ui\/home)(\?[^#\s]*)?$/;
     const LAUNCHER_WAIT_MS = 15000;
 
     const isWorkspaceTarget = (target) => WORKSPACE_TARGET_PATTERN.test(target ?? '') && !String(target).includes('//');
